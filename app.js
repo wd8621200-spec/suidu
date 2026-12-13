@@ -2,7 +2,8 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let book,index,state,panel='people',view='reader',snapshot,storageOK=true,graphFocus=null;
-const KEY='wanli-reader-v1';
+let KEY='wanli-reader-v1';
+const bookPackages=new Map();let bookRequest=0;
 let toastTimer,autoReadTimer,autoReadFrame,graphCleanup;
 function toast(t){$('#toast').textContent=t;$('#toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').style.display='none',3000);}
 function save(){try{localStorage.setItem(KEY,JSON.stringify({...state,edition:book.edition,version:1}));}catch{storageOK=false;toast('当前浏览器无法保存阅读进度。');}}
@@ -16,8 +17,15 @@ function renderLibrary(){
  $('#libraryEmpty').hidden=entries.length>0;
  $('#libraryGrid').innerHTML=entries.map(entry=>{const current=entry.id===book.id,total=current?book.pages.length:(entry.totalPages||0);let progress=current?state:{read:0,page:1};if(!current)try{progress=JSON.parse(localStorage.getItem(entry.progressKey)||'{}');}catch{}const read=Math.max(0,Math.min(total,Number(progress.read)||0)),percent=total?Math.round(read/total*100):0;return `<button class="book-tile" data-open-book="${esc(entry.id)}" aria-label="打开《${esc(entry.title)}》"><span class="shelf-cover" aria-hidden="true"><span class="shelf-cover-author">${esc(entry.author)} 著</span><span class="shelf-cover-title">${(entry.coverLines||[entry.title]).map(line=>`<span>${esc(line)}</span>`).join('')}</span><span class="shelf-cover-rule"></span></span><span class="book-tile-body"><strong>${esc(entry.title)}</strong><span class="book-tile-author">${esc(entry.author)} 著</span><span class="shelf-progress" aria-hidden="true"><span style="width:${percent}%"></span></span><span class="shelf-progress-label">${read?`已读 ${read} / ${total} 页`:'尚未开始'}<span>${percent}%</span></span></span></button>`;}).join('');
 }
-function showLibrary(){if(!book||!state)return;save();setView('library');closeToc();if($('#dialog').open)$('#dialog').close();if($('#graphDialog').open)$('#graphDialog').close();renderLibrary();window.scrollTo({top:0,behavior:'instant'});}
-function openBook(id){const entry=window.READER_CATALOG.find(item=>item.id===id);if(!entry)return;if(id!==book.id){toast('这本书尚未完成接入。');return;}setView('reader');document.title=`随读 · ${entry.title}`;window.scrollTo({top:0,behavior:'instant'});}
+function showLibrary(){bookRequest++;if(!book||!state)return;save();setView('library');closeToc();if($('#dialog').open)$('#dialog').close();if($('#graphDialog').open)$('#graphDialog').close();renderLibrary();window.scrollTo({top:0,behavior:'instant'});}
+async function openBook(id){
+ const entry=window.READER_CATALOG.find(item=>item.id===id);if(!entry)return;
+ const request=++bookRequest;cancelAutoRead();save();
+ try{let pack=bookPackages.get(id);if(!pack){pack=window.READER_PACKAGES?.[id];if(!pack){const response=await fetch(entry.packageFile);if(!response.ok)throw Error('书籍加载失败');pack=await response.json();}if(pack.book.id!==id)throw Error('书籍标识不匹配');bookPackages.set(id,pack);}if(request!==bookRequest)return;
+ if(id!==book.id){graphCleanup?.();graphCleanup=null;graphFocus=null;closeToc();book=pack.book;KEY=entry.progressKey;window.READER_GRAPH_KEY=entry.graphKey;window.GLOSSARY=pack.glossary;window.GLOSSARY_META=pack.glossaryMeta;index=pack.index||(pack.index=ReaderCore.createIndex(book,pack.relations,pack.profiles,pack.webRelations));let previous={};try{previous=JSON.parse(localStorage.getItem(KEY)||'{}');}catch{}state=ReaderCore.normalizeState(previous,book.pages.length);$('#personSearch').value='';$('#wordSearch').value='';$('#cooccurrence').checked=false;setPanel('people');render();$('#readerScroll').scrollTop=0;}
+ setView('reader');document.title='随读 · '+entry.title;window.scrollTo({top:0,behavior:'instant'});
+ }catch(error){if(request===bookRequest)toast('这本书暂时未能打开，请重试。');console.error(error);}
+}
 function currentChapter(){return book.chapters.filter(c=>c.page<=state.page).at(-1);}
 function annotate(t){
  let words=GLOSSARY.filter(([w])=>t.includes(w)).sort((a,b)=>b[0].length-a[0].length);
@@ -95,7 +103,7 @@ function availableWords(){
 function renderWords(){const q=$('#wordSearch').value.trim(),words=availableWords().filter(w=>w[0].includes(q));$('#words').innerHTML=words.map(w=>`<div class="word-item"><h3>${esc(w[0])}<span class="pron">${esc(w[1])}</span></h3><p>${esc(w[2])}</p><button data-word="${esc(w[0])}">查看词语</button></div>`).join('')||'<div class="empty">尚无匹配的词语。</div>';}
 function wordModal(word){
  const w=GLOSSARY.find(x=>x[0]===word);if(!w||!availableWords().some(x=>x[0]===word))return;
- modal(`<span class="eyebrow">字里行间 · ${esc(GLOSSARY_META[word]?.type||'词语')}</span><div class="word-definition"><h3>${esc(w[0])}<span class="pron">${esc(w[1])}</span></h3><p>${esc(w[2])}</p></div>`);
+ modal(`<span class="eyebrow">字里行间 · ${esc(GLOSSARY_META[word]?.type||'词语')}</span><div class="word-definition"><h3>${esc(w[0])}<span class="pron">${esc(w[1])}</span></h3><p>${esc(w[2])}</p>${GLOSSARY_META[word]?.reviewStatus?`<small class="help">${esc(GLOSSARY_META[word].reviewStatus)}</small>`:''}</div>`);
 }
 function renderPosition(){
  const range=$('#pageSeek');range.max=book.pages.length;range.value=state.page;
@@ -154,7 +162,7 @@ function activateGraphNode(id){if(!snapshot.people.some(p=>p.id===id))return;if(
 function setGraphFocus(id){if(!snapshot.people.some(p=>p.id===id))return;graphFocus=id;renderGraph();}
 function openLargeGraph(){cancelAutoRead();if(!$('#graphDialog').open)$('#graphDialog').showModal();document.body.classList.add('graph-open');renderGraph();}
 
-async function init(){try{const r=await fetch('book.json');if(!r.ok)throw Error('加载失败');book=await r.json();index=ReaderCore.createIndex(book,RELATIONS,PROFILES,WEB_RELATIONS);let previous={};try{previous=JSON.parse(localStorage.getItem(KEY)||'{}');}catch{}state=ReaderCore.normalizeState(previous,book.pages.length);bind();setView('library');setPanel('people');render();renderLibrary();$('#loading').hidden=true;$('#app').hidden=false;}catch(e){$('#loading').innerHTML='书页暂时未能打开。<button onclick="location.reload()">重新加载</button>';console.error(e);}}
+async function init(){try{const r=await fetch('book.json');if(!r.ok)throw Error('加载失败');book=await r.json();index=ReaderCore.createIndex(book,RELATIONS,PROFILES,WEB_RELATIONS);bookPackages.set(book.id,{book,index,relations:RELATIONS,profiles:PROFILES,webRelations:WEB_RELATIONS,glossary:GLOSSARY,glossaryMeta:GLOSSARY_META});window.READER_GRAPH_KEY='wanli-graph-layout-v1';let previous={};try{previous=JSON.parse(localStorage.getItem(KEY)||'{}');}catch{}state=ReaderCore.normalizeState(previous,book.pages.length);bind();setView('library');setPanel('people');render();renderLibrary();$('#loading').hidden=true;$('#app').hidden=false;}catch(e){$('#loading').innerHTML='书页暂时未能打开。<button onclick="location.reload()">重新加载</button>';console.error(e);}}
 init();
 
 

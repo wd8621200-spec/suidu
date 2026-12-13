@@ -1,5 +1,5 @@
 (function(root){
- const KEY='wanli-graph-layout-v1',mounted=new WeakSet();
+ const key=()=>root.READER_GRAPH_KEY||'wanli-graph-layout-v1',mounted=new WeakSet();
  const NODE_RADIUS=40;
  const clamp=(p,w,h)=>({x:Math.max(46,Math.min(w-46,p.x)),y:Math.max(46,Math.min(h-46,p.y))});
  function radialLayout(ids,hub){
@@ -8,7 +8,7 @@
   rest.forEach((id,i)=>{const angle=-Math.PI/2+i*2*Math.PI/rest.length;positions.set(id,{x:center+Math.cos(angle)*radius,y:center+Math.sin(angle)*radius});});
   return {width:size,height:size,positions};
  }
- function read(mode){try{const saved=JSON.parse(localStorage.getItem(KEY)||'{}');return saved[mode]||{};}catch{return {};}}
+ function read(mode){try{const saved=JSON.parse(localStorage.getItem(key())||'{}');return saved[mode]||{};}catch{return {};}}
  function initialLayout(ids,hub,variant='large'){
   const layout=radialLayout(ids,hub),members=[...layout.positions.keys()].sort();
   // Old hub-only keys mixed coordinates from different ring sizes as more people unlocked.
@@ -17,8 +17,8 @@
   if(restored)for(const id of members)layout.positions.set(id,{x:saved[id].x,y:saved[id].y});
   return {...layout,mode,restored};
  }
- function write(mode,positions){try{const saved=JSON.parse(localStorage.getItem(KEY)||'{}');saved[mode]=positions;localStorage.setItem(KEY,JSON.stringify(saved));}catch{}}
- function reset(mode){try{const saved=JSON.parse(localStorage.getItem(KEY)||'{}');delete saved[mode];localStorage.setItem(KEY,JSON.stringify(saved));}catch{}}
+ function write(mode,positions){try{const saved=JSON.parse(localStorage.getItem(key())||'{}');saved[mode]=positions;localStorage.setItem(key(),JSON.stringify(saved));}catch{}}
+ function reset(mode){try{const saved=JSON.parse(localStorage.getItem(key())||'{}');delete saved[mode];localStorage.setItem(key(),JSON.stringify(saved));}catch{}}
  function geometry(a,b,label,w,h,occupied=[],obstacles=[]){
   const boundary=(p,q)=>{const dx=q.x-p.x,dy=q.y-p.y,t=Math.min(NODE_RADIUS/(Math.hypot(dx,dy)||.001),.45);return {x:p.x+dx*t,y:p.y+dy*t};};
   const s=boundary(a,b),e=boundary(b,a),width=label.length*14+18;

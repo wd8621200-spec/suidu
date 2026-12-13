@@ -1,6 +1,6 @@
 (function(root){
 function createIndex(book,relations,profiles=[],webRelations=[]){
- const aliases={wanli:['万历','神宗'],rensheng:['仁圣太后'],changluo:['常洛'],changxun:['常洵'],taizu:['洪武皇帝','太祖洪武'],chengzu:['永乐皇帝'],li:['李卓吾','李温陵']};
+ const aliases=book.id==='sanguo-yanyi'?{}:{wanli:['万历','神宗'],rensheng:['仁圣太后'],changluo:['常洛'],changxun:['常洵'],taizu:['洪武皇帝','太祖洪武'],chengzu:['永乐皇帝'],li:['李卓吾','李温陵']};
  const people=book.entities.map(e=>({...e,name:({taizu:'洪武皇帝',chengzu:'永乐皇帝'})[e.id]||e.name,aliases:[...new Set([...e.aliases,...(aliases[e.id]||[])])],first:Infinity,records:[],passages:[],references:[]}));
  const co=new Map();
  const sourceBlocks=[];
@@ -9,7 +9,7 @@ function createIndex(book,relations,profiles=[],webRelations=[]){
   const text=block.text,found=people.filter(e=>e.aliases.some(a=>text.includes(a)));
   if(block.heading&&/^第[一二三四五六七]章/.test(text))inNotes=false;
   if(text==='【注释】')inNotes=true;
-  const narrative=!inNotes&&!block.heading&&block.chapter<7&&text.length>=8&&!/像$/.test(text)&&!/^(?:\[\d+\]|\*|【)/.test(text);
+  const narrative=book.bodyScope==='explicit'?block.scope==='body'&&!block.heading:!inNotes&&!block.heading&&block.chapter<7&&text.length>=8&&!/像$/.test(text)&&!/^(?:\[\d+\]|\*|【)/.test(text);
   const source={text,page:i+1,original:block.original};if(narrative)sourceBlocks.push(source);
   found.forEach(e=>{e.first=Math.min(e.first,i+1);if(!block.heading&&!(text.length<20&&/像$/.test(text))){
    if(narrative&&!e.passages.some(p=>p.text===text))e.passages.push({...source});
